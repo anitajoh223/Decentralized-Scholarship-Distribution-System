@@ -7,6 +7,8 @@
 (define-constant ERR_INVALID_STATUS (err u105))
 (define-constant ERR_MILESTONE_NOT_READY (err u106))
 
+(define-constant ERR_INVALID_SCORE (err u107))
+
 (define-data-var next-scholarship-id uint u1)
 (define-data-var next-application-id uint u1)
 (define-data-var next-milestone-id uint u1)
@@ -260,4 +262,119 @@
 
 (define-read-only (get-next-milestone-id)
   (var-get next-milestone-id)
+)
+
+(define-map user-reputation
+  { user: principal }
+  {
+    total-score: uint,
+    milestone-completions: uint,
+    milestone-failures: uint,
+    scholarships-created: uint,
+    scholarships-funded: uint,
+    last-updated: uint
+  }
+)
+
+(define-public (update-reputation-on-milestone-completion (user principal))
+  (let ((current-rep (default-to 
+                       {
+                         total-score: u50,
+                         milestone-completions: u0,
+                         milestone-failures: u0,
+                         scholarships-created: u0,
+                         scholarships-funded: u0,
+                         last-updated: u0
+                       }
+                       (map-get? user-reputation { user: user })))
+        (new-score (+ (get total-score current-rep) u10))
+        (new-completions (+ (get milestone-completions current-rep) u1)))
+    (map-set user-reputation
+      { user: user }
+      (merge current-rep {
+        total-score: new-score,
+        milestone-completions: new-completions,
+        last-updated: stacks-block-height
+      })
+    )
+    (ok new-score)
+  )
+)
+
+(define-public (update-reputation-on-milestone-failure (user principal))
+  (let ((current-rep (default-to 
+                       {
+                         total-score: u50,
+                         milestone-completions: u0,
+                         milestone-failures: u0,
+                         scholarships-created: u0,
+                         scholarships-funded: u0,
+                         last-updated: u0
+                       }
+                       (map-get? user-reputation { user: user })))
+        (current-score (get total-score current-rep))
+        (new-score (if (>= current-score u5) (- current-score u5) u0))
+        (new-failures (+ (get milestone-failures current-rep) u1)))
+    (map-set user-reputation
+      { user: user }
+      (merge current-rep {
+        total-score: new-score,
+        milestone-failures: new-failures,
+        last-updated: stacks-block-height
+      })
+    )
+    (ok new-score)
+  )
+)
+
+(define-public (update-reputation-on-scholarship-creation (user principal))
+  (let ((current-rep (default-to 
+                       {
+                         total-score: u50,
+                         milestone-completions: u0,
+                         milestone-failures: u0,
+                         scholarships-created: u0,
+                         scholarships-funded: u0,
+                         last-updated: u0
+                       }
+                       (map-get? user-reputation { user: user })))
+        (new-score (+ (get total-score current-rep) u5))
+        (new-created (+ (get scholarships-created current-rep) u1)))
+    (map-set user-reputation
+      { user: user }
+      (merge current-rep {
+        total-score: new-score,
+        scholarships-created: new-created,
+        last-updated: stacks-block-height
+      })
+    )
+    (ok new-score)
+  )
+)
+
+(define-read-only (get-user-reputation (user principal))
+  (map-get? user-reputation { user: user })
+)
+
+(define-read-only (calculate-reputation-score (user principal))
+  (let ((rep (map-get? user-reputation { user: user })))
+    (match rep
+      user-rep (get total-score user-rep)
+      u50
+    )
+  )
+)
+
+(define-read-only (get-milestone-success-rate (user principal))
+  (let ((rep (map-get? user-reputation { user: user })))
+    (match rep
+      user-rep (let ((completions (get milestone-completions user-rep))
+                     (failures (get milestone-failures user-rep))
+                     (total-milestones (+ completions failures)))
+                 (if (> total-milestones u0)
+                   (/ (* completions u100) total-milestones)
+                   u100))
+      u100
+    )
+  )
 )
