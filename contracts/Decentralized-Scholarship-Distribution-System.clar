@@ -7,6 +7,13 @@
 (define-constant ERR_INVALID_STATUS (err u105))
 (define-constant ERR_MILESTONE_NOT_READY (err u106))
 
+(define-constant ERR_POOL_NOT_FOUND (err u108))
+(define-constant ERR_INSUFFICIENT_STAKE (err u109))
+(define-constant ERR_POOL_INACTIVE (err u110))
+
+(define-data-var next-pool-id uint u1)
+(define-data-var reward-rate uint u5)
+
 (define-constant ERR_INVALID_SCORE (err u107))
 
 (define-data-var next-scholarship-id uint u1)
@@ -377,4 +384,98 @@
       u100
     )
   )
+)
+
+(define-map staking-pools
+  { pool-id: uint }
+  {
+    name: (string-ascii 50),
+    total-staked: uint,
+    total-rewards: uint,
+    active: bool,
+    min-stake: uint,
+    created-at: uint,
+    last-reward-block: uint
+  }
+)
+
+(define-map user-stakes
+  { pool-id: uint, user: principal }
+  {
+    amount: uint,
+    staked-at: uint,
+    last-claim: uint,
+    total-claimed: uint
+  }
+)
+
+(define-public (create-staking-pool
+  (name (string-ascii 50))
+  (min-stake uint)
+  (initial-stake uint))
+  (let ((pool-id (var-get next-pool-id)))
+    (asserts! (> initial-stake u0) ERR_INVALID_AMOUNT)
+    (asserts! (>= initial-stake min-stake) ERR_INSUFFICIENT_STAKE)
+    (try! (stx-transfer? initial-stake tx-sender (as-contract tx-sender)))
+    (map-set staking-pools
+      { pool-id: pool-id }
+      {
+        name: name,
+        total-staked: initial-stake,
+        total-rewards: u0,
+        active: true,
+        min-stake: min-stake,
+        created-at: stacks-block-height,
+        last-reward-block: stacks-block-height
+      }
+    )
+    (map-set user-stakes
+      { pool-id: pool-id, user: tx-sender }
+      {
+        amount: initial-stake,
+        staked-at: stacks-block-height,
+        last-claim: stacks-block-height,
+        total-claimed: u0
+      }
+    )
+    (var-set next-pool-id (+ pool-id u1))
+    (ok pool-id)
+  )
+)
+
+(define-public (stake-to-pool (pool-id uint) (amount uint))
+  (let ((pool (unwrap! (map-get? staking-pools { pool-id: pool-id }) ERR_POOL_NOT_FOUND))
+        (current-stake (map-get? user-stakes { pool-id: pool-id, user: tx-sender })))
+    (asserts! (get active pool) ERR_POOL_INACTIVE)
+    (asserts! (>= amount (get min-stake pool)) ERR_INSUFFICIENT_STAKE)
+    (try! (stx-transfer? amount tx-sender (as-contract tx-sender)))
+    (map-set staking-pools
+      { pool-id: pool-id }
+      (merge pool { total-staked: (+ (get total-staked pool) amount) })
+    )
+    (match current-stake
+      existing-stake (map-set user-stakes
+        { pool-id: pool-id, user: tx-sender }
+        (merge existing-stake { amount: (+ (get amount existing-stake) amount) })
+      )
+      (map-set user-stakes
+        { pool-id: pool-id, user: tx-sender }
+        {
+          amount: amount,
+          staked-at: stacks-block-height,
+          last-claim: stacks-block-height,
+          total-claimed: u0
+        }
+      )
+    )
+    (ok amount)
+  )
+)
+
+(define-read-only (get-staking-pool (pool-id uint))
+  (map-get? staking-pools { pool-id: pool-id })
+)
+
+(define-read-only (get-user-stake (pool-id uint) (user principal))
+  (map-get? user-stakes { pool-id: pool-id, user: user })
 )
