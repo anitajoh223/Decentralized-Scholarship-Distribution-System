@@ -5,8 +5,13 @@ authors = []
 telemetry = true
 cache_dir = '.\.cache'
 requirements = []
-[contracts.Decentralized-Scholarship-Distribution-System]
+[contracts.scholarship-system]
 path = 'contracts/Decentralized-Scholarship-Distribution-System.clar'
+clarity_version = 3
+epoch = 3.1
+
+[contracts.competition-system]
+path = 'contracts/competition-system.clar'
 clarity_version = 3
 epoch = 3.1
 [repl.analysis]
